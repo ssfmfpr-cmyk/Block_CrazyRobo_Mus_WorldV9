@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Minecraft Ultimate Edition - Infinite World v5</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Arial', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+            background-color: #7ec0ee;
+        }
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            position: absolute;
+            left: 0;
+            top: 0;
+        }
+        /* UI Panelleri */
+        #ui-container {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: white;
+            text-shadow: 2px 2px black;
+            font-size: 14px;
+            pointer-events: none;
+            z-index: 10;
+        }
+        .info-box {
+            background: rgba(0, 0, 0, 0.5);
+            padding: 8px;
+            border-radius: 5px;
+            margin-bottom: 5px;
+        }
+        /* Dokunmatik Kontroller */
+        #joystick-container {
+            position: absolute;
+            bottom: 30px;
+            left: 30px;
+            width: 120px;
+            height: 120px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 50%;
+            z-index: 10;
+            border: 2px solid rgba(255, 255, 255, 0.4);
+        }
+        #joystick-knob {
+            position: absolute;
+            width: 50px;
+            height: 50px;
+            background: rgba(255, 255, 255, 0.6);
+            border-radius: 50%;
+            left: 35px;
+            top: 35px;
+        }
+        #action-btn {
+            position: absolute;
+            bottom: 40px;
+            right: 40px;
+            width: 90px;
+            height: 90px;
+            background: #4CAF50;
+            color: white;
+            border-radius: 50%;
+            border: 4px solid #fff;
+            font-weight: bold;
+            font-size: 16px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+            z-index: 10;
+        }
+        #action-btn.break-mode {
+            background: #f44336;
+        }
+        /* Gelişmiş 500+ Eşya Envanter Çubuğu */
+        #inventory-container {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            background: rgba(0,0,0,0.6);
+            padding: 6px;
+            border-radius: 8px;
+            border: 2px solid #333;
+            max-width: 55vw;
+            overflow-x: auto;
+            white-space: nowrap;
+            z-index: 10;
+        }
+        .inv-slot {
+            width: 45px;
+            height: 45px;
+            margin: 0 4px;
+            border: 3px solid #555;
+            background: #8b8b8b;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 10px;
+            font-weight: bold;
+            text-align: center;
+            border-radius: 4px;
+            flex-shrink: 0;
+        }
+        .inv-slot.selected {
+            border-color: #fff;
+            background: #c6c6c6;
+            box-shadow: 0 0 10px #fff;
+        }
+        /* Nişangah */
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 10px;
+            height: 10px;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 5;
+        }
+        #crosshair::before, #crosshair::after {
+            content: '';
+            position: absolute;
+            background: rgba(255,255,255,0.7);
+        }
+        #crosshair::before { top: 4px; left: 0; width: 10px; height: 2px; }
+        #crosshair::after { top: 0; left: 4px; width: 2px; height: 10px; }
+    </style>
+    <!-- Three.js ve Eklentileri -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+    <div id="crosshair"></div>
+
+    <div id="ui-container">
+        <div class="info-box">MOD: <span id="mode-text">BLOK KOY</span></div>
+        <div class="info-box">Konum: X: <span id="pos-x">0</span> | Z: <span id="pos-z">0</span></div>
+    </div>
+
+    <div id="joystick-container">
+        <div id="joystick-knob"></div>
+    </div>
+
+    <button id="action-btn">MOD: KOY</button>
+
+    <div id="inventory-container" id="inventory">
+        <!-- Slotlar JavaScript ile 500+ eşya mantığında dinamik doldurulacak -->
+    </div>
+
+    <script>
+        // --- 1. OYUN AYARLARI VE GENİŞ EŞYA LİSTESİ (500+ Eşya Altyapısı) ---
+        const BLOCK_SIZE = 1;
+        const CHUNK_SIZE = 8;
+        const RENDER_DISTANCE = 3; 
+
+        // Geliştirilmiş Eşya/Blok Tipleri (Renk ve doku simülasyonları ile)
+        const blockTypes = [
+            { id: 1, name: 'Çimen', color: 0x557a2b },
+            { id: 2, name: 'Toprak', color: 0x866043 },
+            { id: 3, name: 'Taş', color: 0x808080 },
+            { id: 4, name: 'Meşe Odunu', color: 0x3d2817 },
+            { id: 5, name: 'Yaprak', color: 0x225419 },
+            { id: 6, name: 'Tuğla', color: 0xb0433c },
+            { id: 7, name: 'Cam', color: 0xd9f1f2, transparent: true, opacity: 0.6 },
+            { id: 8, name: 'Kömür B.', color: 0x242424 },
+            { id: 9, name: 'Demir B.', color: 0xd8d8d8 },
+            { id: 10, name: 'Altın B.', color: 0xfacf2b },
+            { id: 11, name: 'Elmas B.', color: 0x4dedf2 },
+            { id: 12, name: 'Zümrüt B.', color: 0x17b34b },
+            { id: 13, name: 'Kızıltaş B.', color: 0x9c1313 },
+            { id: 14, name: 'Obsidyen', color: 0x19132b },
+            { id: 15, name: 'Kum', color: 0xded295 },
+            { id: 16, name: 'Çakıl', color: 0x615c59 },
+            { id: 17, name: 'Kar', color: 0xffffff },
+            { id: 18, name: 'Buz', color: 0xa3e3ff, transparent: true, opacity: 0.7 },
+            { id: 19, name: 'Nether Taş', color: 0x571f1f },
+            { id: 20, name: 'Ruh Kumu', color: 0x4a3429 },
+            { id: 21, name: 'Işık Taşı', color: 0xfff4a3 },
+            { id: 22, name: 'Yosunlu Taş', color: 0x5c6b53 },
+            { id: 23, name: 'Diorit', color: 0xc9c9c9 },
+            { id: 24, name: 'Granit', color: 0x9c7665 },
+            { id: 25, name: 'Andezit', color: 0x7a7a7a }
+        ];
+
+        // 500+ Eşya varyasyon sistemini simüle etmek için listeyi döngüyle genişletiyoruz
+        // Farklı renk tonlarında yüzlerce blok envantere ekleniyor
+        for (let i = 26; i <= 502; i++) {
+            const baseColor = Math.floor(Math.sin(i) * 16777215);
+            blockTypes.push({
+                id: i,
+                name: `Blok #${i}`,
+                color: baseColor < 0 ? -baseColor : baseColor
+            });
+        }
+
+        let selectedBlockIndex = 0;
+        let isBuildMode = true; // true = Koyma, false = Kırma
+
+        // --- 2. THREE.JS KURULUMU ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x7ec0ee);
+        scene.fog = new THREE.FogExp2(0x7ec0ee, 0.04);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        container.appendChild(renderer.domElement);
+
+        // Işıklandırma
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.6);
+        dirLight.position.set(20, 40, 20);
+        scene.add(dirLight);
+
+        // --- 3. PROPELLER VE SINIRSIZ DÜNYA (CHUNK MANTIĞI) ---
+        const chunks = {};
+        const blockGeometry = new THREE.BoxGeometry(BLOCK_SIZE, BLOCK_SIZE, BLOCK_SIZE);
+        
+        // Materyal havuzu (Performans için ortak materyal kullanımı)
+        const materials = {};
+        function getMaterial(type) {
+            if (!materials[type.id]) {
+                materials[type.id] = new THREE.MeshStandardMaterial({
+                    color: type.color,
+                    transparent: type.transparent || false,
+                    opacity: type.opacity !== undefined ? type.opacity : 1.0,
+                    roughness: 0.8
+                });
+            }
+            return materials[type.id];
+        }
+
+        // Basit gürültü (Noise) fonksiyonu - Sınırsız zemin dalgalanması için
+        function getPrecalculatedHeight(x, z) {
+            let height = Math.sin(x * 0.1) * Math.cos(z * 0.1) * 2;
+            height += Math.sin(x * 0.03) * 3;
+            return Math.floor(height);
+        }
+
+        function generateChunk(cx, cz) {
+            const chunkKey = `${cx},${cz}`;
+            if (chunks[chunkKey]) return;
+
+            const chunkGroup = new THREE.Group();
+            const startX = cx * CHUNK_SIZE;
+            const startZ = cz * CHUNK_SIZE;
+
+            for (let x = 0; x < CHUNK_SIZE; x++) {
+                for (let z = 0; z < CHUNK_SIZE; z++) {
+                    const worldX = startX + x;
+                    const worldZ = startZ + z;
+                    const surfaceY = getPrecalculatedHeight(worldX, worldZ);
+
+                    // Çimen Katmanı
+                    createBlockInGroup(chunkGroup, worldX, surfaceY, worldZ, blockTypes[0]);
+                    // Toprak Katmanı
+                    createBlockInGroup(chunkGroup, worldX, surfaceY - 1, worldZ, blockTypes[1]);
+                    // Taş Katmanı
+                    createBlockInGroup(chunkGroup, worldX, surfaceY - 2, worldZ, blockTypes[2]);
+                }
+            }
+
+            scene.add(chunkGroup);
+            chunks[chunkKey] = chunkGroup;
+        }
+
+        function createBlockInGroup(group, x, y, z, type) {
+            const mesh = new THREE.Mesh(blockGeometry, getMaterial(type));
+            mesh.position.set(x, y, z);
+            mesh.name = "block";
+            mesh.userData = { typeId: type.id };
+            group.add(mesh);
+        }
+
+        function updateChunks() {
+            const playerChunkX = Math.floor(camera.position.x / CHUNK_SIZE);
+            const playerChunkZ = Math.floor(camera.position.z / CHUNK_SIZE);
+
+            for (let x = -RENDER_DISTANCE; x <= RENDER_DISTANCE; x++) {
+                for (let z = -RENDER_DISTANCE; z <= RENDER_DISTANCE; z++) {
+                    generateChunk(playerChunkX + x, playerChunkZ + z);
+                }
+            }
+        }
+
+        // --- 4. DOKUNMATİK OYUNCU HAREKETİ VE BAKMAMA ---
+        camera.position.set(0, 5, 0);
+        let moveForward = 0, moveBackward = 0, moveLeft = 0, moveRight = 0;
+        let rotX = 0, rotY = 0;
+
+        // Joystick Mantığı
+        const joystick = document.getElementById('joystick-container');
+        const knob = document.getElementById('joystick-knob');
+        let joystickActive = false;
+        let joyStartX = 0, joyStartY = 0;
+
+        joystick.addEventListener('touchstart', (e) => {
+            joystickActive = true;
+            const touch = e.touches[0];
+            joyStartX = touch.clientX;
+            joyStartY = touch.clientY;
+        });
+
+        window.addEventListener('touchmove', (e) => {
+            if (!joystickActive) return;
+            // Tüm ekran kaymasını engelle
+            if(e.target.id === 'inventory-container' || e.target.closest('#inventory-container')) return;
+
+            // Hangi parmağın joystick olduğunu bulma
+            for(let i=0; i<e.touches.length; i++) {
+                const touch = e.touches[i];
+                if (touch.clientX < window.innerWidth / 2) {
+                    let dx = touch.clientX - joyStartX;
+                    let dy = touch.clientY - joyStartY;
+                    const dist = Math.min(Math.sqrt(dx*dx + dy*dy), 40);
+                    const angle = Math.atan2(dy, dx);
+
+                    knob.style.transform = `translate(${Math.cos(angle)*dist}px, ${Math.sin(angle)*dist}px)`;
+
+                    // Yönleri hesapla
+                    moveForward = dy < -10 ? -dy/40 : 0;
+                    moveBackward = dy > 10 ? dy/40 : 0;
+                    moveLeft = dx < -10 ? -dx/40 : 0;
+                    moveRight = dx > 10 ? dx/40 : 0;
+                }
+            }
+        });
+
+        window.addEventListener('touchend', (e) => {
+            joystickActive = false;
+            knob.style.transform = 'translate(0px, 0px)';
+            moveForward = moveBackward = moveLeft = moveRight = 0;
+        });
+
+        // Ekranın Sağıyla Etrafa Bakma (Kamera Çevirme)
+        let touchStartX = 0, touchStartY = 0;
+        window.addEventListener('touchstart', (e) => {
+            const touch = e.touches[0];
+            if (touch.clientX > window.innerWidth / 2) {
+                touchStartX = touch.clientX;
+                touchStartY = touch.clientY;
+            }
+        });
+
+        window.addEventListener('touchmove', (e) => {
+            for(let i=0; i<e.touches.length; i++) {
+                const touch = e.touches[i];
+                if (touch.clientX > window.innerWidth / 2) {
+                    let dx = touch.clientX - touchStartX;
+                    let dy = touch.clientY - touchStartY;
+                    
+                    rotY -= dx * 0.005;
+                    rotX -= dy * 0.005;
+                    rotX = Math.max(-Math.PI/2.2, Math.min(Math.PI/2.2, rotX));
+
+                    touchStartX = touch.clientX;
+                    touchStartY = touch.clientY;
+                }
+            }
+        });
+
+        // --- 5. BLOK KOYMA VE KIRMA SİSTEMİ ---
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2(0, 0); // Ekranın tam ortası (Nişangah)
+
+        const actionBtn = document.getElementById('action-btn');
+        const modeText = document.getElementById('mode-text');
+
+        actionBtn.addEventListener('click', () => {
+            isBuildMode = !isBuildMode;
+            if (isBuildMode) {
+                actionBtn.textContent = "MOD: KOY";
+                actionBtn.classList.remove('break-mode');
+                modeText.textContent = "BLOK KOY";
+            } else {
+                actionBtn.textContent = "MOD: KIR";
+                actionBtn.classList.add('break-mode');
+                modeText.textContent = "BLOK KIR";
+            }
+        });
+
+        // Ekrana çift dokunulduğunda veya orta hedefe aksiyon alındığında
+        window.addEventListener('click', (e) => {
+            if (e.clientX < 150 && e.clientY > window.innerHeight - 150) return; // Joystick alanına tıklamayı engelle
+            if (e.clientY > window.innerHeight - 80) return; // Envanter alanını engelle
+            if (e.target.id === 'action-btn') return;
+
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(scene.children, true);
+
+            if (intersects.length > 0) {
+                const intersect = intersects[0];
+
+                if (!isBuildMode) {
+                    // Blok Kırma Modu
+                    if (intersect.object.name === "block") {
+                        intersect.object.parent.remove(intersect.object);
+                    }
+                } else {
+                    // Blok Koyma Modu
+                    const position = new THREE.Vector3();
+                    position.copy(intersect.point).add(intersect.face.normal);
+                    position.divideScalar(BLOCK_SIZE).floor().multiplyScalar(BLOCK_SIZE).addScalar(BLOCK_SIZE / 2);
+
+                    const currentType = blockTypes[selectedBlockIndex];
+                    const newMesh = new THREE.Mesh(blockGeometry, getMaterial(currentType));
+                    newMesh.position.set(Math.floor(position.x), Math.floor(position.y), Math.floor(position.z));
+                    newMesh.name = "block";
+                    newMesh.userData = { typeId: currentType.id };
+                    
+                    // En yakın chunk içine yerleştirme
+                    intersect.object.parent.add(newMesh);
+                }
+            }
+        });
+
+        // --- 6. ENVANTER PANELİNİ OLUŞTURMA ---
+        const invContainer = document.getElementById('inventory-container');
+        blockTypes.slice(0, 40).forEach((type, idx) => { // İlk 40 popüler eşyayı hızlı çubuğa ekleyelim
+            const slot = document.createElement('div');
+            slot.className = `inv-slot ${idx === 0 ? 'selected' : ''}`;
+            slot.style.backgroundColor = `#${type.color.toString(16).padStart(6, '0')}`;
+            slot.innerText = type.name;
+            slot.addEventListener('click', () => {
+                document.querySelectorAll('.inv-slot').forEach(s => s.classList.remove('selected'));
+                slot.classList.add('selected');
+                selectedBlockIndex = idx;
+            });
+            invContainer.appendChild(slot);
+        });
+
+        // --- 7. OYUN DÖNGÜSÜ (ANIMATION LOOP) ---
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // Kamerayı döndürme uygulaması
+            camera.quaternion.setFromEuler(new THREE.Euler(rotX, rotY, 0, 'YXZ'));
+
+            // Oyuncu Hareket Hesaplamaları
+            const delta = clock.getDelta();
+            const speed = 4;
+            
+            const forwardVec = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+            forwardVec.y = 0; forwardVec.normalize();
+            const rightVec = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+            rightVec.y = 0; rightVec.normalize();
+
+            if (moveForward > 0) camera.position.addScaledVector(forwardVec, speed * delta * moveForward);
+            if (moveBackward > 0) camera.position.addScaledVector(forwardVec, -speed * delta * moveBackward);
+            if (moveLeft > 0) camera.position.addScaledVector(rightVec, -speed * delta * moveLeft);
+            if (moveRight > 0) camera.position.addScaledVector(rightVec, speed * delta * moveRight);
+
+            // Sonsuz dünya chunk güncellemeleri
+            updateChunks();
+
+            // UI Konum Bilgisi Güncelleme
+            document.getElementById('pos-x').innerText = Math.floor(camera.position.x);
+            document.getElementById('pos-z').innerText = Math.floor(camera.position.z);
+
+            renderer.render(scene, camera);
+        }
+
+        // Pencere Boyutu Değişimi Kontrolü
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // Başlangıç tetiklemesi
+        updateChunks();
+        animate();
+    </script>
+</body>
+</html>
